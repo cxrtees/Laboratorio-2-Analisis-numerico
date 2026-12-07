@@ -10,73 +10,118 @@ Las líneas que empiezan con '#' son comentarios.
 Las columnas son: id del peatón, frame, x, y, z (z es opcional).
 """
 
+import numpy as np
+import pandas as pd
+
 from models.experimento import Experimento
-from models.observacion import Observacion
 from pipeline.contexto import ContextoPipeline
 from pipeline.etapa import EtapaPipeline
 
 
 class CargaExperimentos(EtapaPipeline[None, list[Experimento]]):
-    """Lee los archivos de entrada y crea un Experimento por archivo."""
 
-    def ejecutar(self, entrada: None, contexto: ContextoPipeline) -> list[Experimento]:
+    def ejecutar(
+        self,
+        entrada: None,
+        contexto: ContextoPipeline
+    ) -> list[Experimento]:
+
         ruta = contexto.ruta_entrada
 
-        # La entrada puede ser un archivo o una carpeta con varios .txt
         if ruta.is_file():
             archivos = [ruta]
         else:
             archivos = sorted(ruta.glob("*.txt"))
 
-        if len(archivos) == 0:
-            raise FileNotFoundError(f"No hay archivos .txt en '{ruta}'")
+        if not archivos:
+            raise FileNotFoundError(
+                f"No hay archivos .txt en '{ruta}'"
+            )
 
-        experimentos = [self._leer_archivo(archivo, contexto) for archivo in archivos]
+        experimentos = [
+            self._leer_archivo(a, contexto)
+            for a in archivos
+        ]
 
         for exp in experimentos:
-            print(f"  {exp.nombre}: {len(exp.observaciones)} observaciones, "
-                  f"fps={exp.fps}, líneas descartadas={exp.lineas_descartadas}")
+            print(
+                f"  {exp.nombre}: "
+                f"{len(exp.observaciones)} observaciones, "
+                f"fps={exp.fps}, "
+                f"líneas descartadas={exp.lineas_descartadas}"
+            )
+
         return experimentos
 
-    def _leer_archivo(self, archivo, contexto: ContextoPipeline) -> Experimento:
-        """Lee un archivo línea por línea y devuelve un Experimento."""
-        fps = contexto.fps          # si el usuario dio --fps, se usa ese
-        factor = 0.01 if contexto.unidad == "cm" else 1.0   # para pasar a metros
-        observaciones = []
-        descartadas = 0
+    def _leer_archivo(
+        self,
+        archivo,
+        contexto: ContextoPipeline
+    ) -> Experimento:
 
-        with open(archivo, encoding="utf-8") as f:
-            for linea in f:
-                linea = linea.strip()
+        fps = contexto.fps
+        factor = 0.01 if contexto.unidad == "cm" else 1.0
 
-                if linea == "":
-                    continue
+        # Leer los FPS del encabezado.
+        if fps is None:
+            with open(archivo, encoding="utf-8") as f:
+                for linea in f:
+                    if linea.startswith("#") and "framerate" in linea:
+                        fps = float(
+                            linea.split(":", 1)[1].strip().split()[0]
+                        )
+                        break
 
-                # Comentario: si trae el framerate y no nos dieron --fps, lo guardamos
-                if linea.startswith("#"):
-                    if "framerate" in linea and fps is None:
-                        fps = float(linea.split(":", 1)[1].strip().split()[0])
-                    continue
+                    if linea.strip() and not linea.startswith("#"):
+                        break
 
-                partes = linea.split()
-                try:
-                    obs = Observacion(
-                        id_peaton=int(partes[0]),
-                        frame=int(float(partes[1])),
-                        x=float(partes[2]) * factor,
-                        y=float(partes[3]) * factor,
-                        z=float(partes[4]) * factor if len(partes) > 4 else None,
-                    )
-                except (ValueError, IndexError):
-                    # línea con texto en vez de números o con columnas faltantes
-                    descartadas += 1
-                    continue
+        columnas = ["id_peaton", "frame", "x", "y", "z"]
 
-                observaciones.append(obs)
+        separador = "," if archivo.suffix.lower() == ".csv" else r"\s+"
+
+        df = pd.read_csv(
+            archivo,
+            sep=separador,
+            comment="#",
+            header=None,
+            names=columnas,
+            index_col=False,
+            dtype=str
+        )
+
+        cantidad_original = len(df)
+
+        # Convertir las columnas a valores numericos.
+        for columna in columnas:
+            df[columna] = pd.to_numeric(
+                df[columna],
+                errors="coerce"
+            )
+
+        # Eliminar registros con datos obligatorios faltantes.
+        obligatorias = ["id_peaton", "frame", "x", "y"]
+
+        df = df.dropna(subset=obligatorias)
+
+        # Eliminar valores infinitos.
+        df = df[np.isfinite(df[obligatorias]).all(axis=1)].copy()
+
+        # Los identificadores y frames deben ser enteros.
+        df = df[
+            (df["id_peaton"] % 1 == 0) &
+            (df["frame"] % 1 == 0)
+        ].copy()
+
+        df[["id_peaton", "frame"]] = (
+            df[["id_peaton", "frame"]].astype(int)
+        )
+
+        # Convertir coordenadas a metros.
+        df[["x", "y", "z"]] = df[["x", "y", "z"]] * factor
 
         return Experimento(
             nombre=archivo.stem,
             fps=fps,
-            lineas_descartadas=descartadas,
-            observaciones=observaciones,
+            lineas_descartadas=cantidad_original - len(df),
+            observaciones=df
         )

@@ -1,6 +1,7 @@
 """Etapa 2: validación, organización y reconstrucción de trayectorias."""
 
 import math
+import pandas as pd
 
 from models.experimento import Experimento
 from models.observacion import Observacion
@@ -9,58 +10,100 @@ from pipeline.contexto import ContextoPipeline
 from pipeline.etapa import EtapaPipeline
 
 
+
+    
 class PreparacionTrayectorias(EtapaPipeline[list[Experimento], list[Experimento]]):
     """Limpia las observaciones y arma una trayectoria por peatón."""
 
-    def ejecutar(self, experimentos: list[Experimento], contexto: ContextoPipeline) -> list[Experimento]:
+    def ejecutar(
+        self,
+        experimentos: list[Experimento],
+        contexto: ContextoPipeline
+    ) -> list[Experimento]:
+
         for exp in experimentos:
-            validas = self._validar_observaciones(exp.observaciones)
-            por_peaton = self._organizar_observaciones(validas)
-            exp.trayectorias = self._reconstruir_trayectorias(por_peaton)
 
-            invalidas = len(exp.observaciones) - len(validas)
-            print(f"  {exp.nombre}: {invalidas} observaciones inválidas, "
-                  f"{len(exp.trayectorias)} trayectorias")
+            # Validar la frecuencia de muestreo.
+            if (
+                exp.fps is None
+                or not math.isfinite(exp.fps)
+                or exp.fps <= 0
+            ):
+                raise ValueError(
+                    f"{exp.nombre} requiere FPS válidos: use --fps"
+                )
 
-            if exp.fps is None:
-                raise ValueError(f"{exp.nombre} no tiene fps: use --fps")
+            cantidad_original = len(exp.observaciones)
+
+            df = self._validar_observaciones(exp.observaciones)
+
+            invalidas = cantidad_original - len(df)
+
+            exp.observaciones = df
+            exp.trayectorias = self._reconstruir_trayectorias(df)
+
+            # Detectar frames faltantes por peaton.
+            diferencias = df.groupby("id_peaton")["frame"].diff()
+
+            faltantes = int(
+                (diferencias - 1).clip(lower=0).sum()
+            )
+
+            print(
+                f"  {exp.nombre}: "
+                f"{invalidas} observaciones inválidas, "
+                f"{len(exp.trayectorias)} trayectorias, "
+                f"{faltantes} frames faltantes"
+            )
+
         return experimentos
 
-    def _validar_observaciones(self, observaciones: list[Observacion]) -> list[Observacion]:
-        """Elimina observaciones con valores imposibles o repetidas."""
-        validas = []
-        vistas = set()   # pares (id, frame) que ya aparecieron
+    def _validar_observaciones(
+        self,
+        df: pd.DataFrame
+    ) -> pd.DataFrame:
 
-        for obs in observaciones:
-            clave = (obs.id_peaton, obs.frame)
+        # Eliminar frames negativos.
+        df = df[df["frame"] >= 0]
 
-            if obs.frame < 0:
-                continue                      # frame negativo: imposible
-            if math.isnan(obs.x) or math.isnan(obs.y):
-                continue                      # coordenada vacía (NaN)
-            if clave in vistas:
-                continue                      # mismo peatón dos veces en el mismo frame
+        # Eliminar observaciones duplicadas.
+        df = df.drop_duplicates(
+            subset=["id_peaton", "frame"],
+            keep="first"
+        )
 
-            vistas.add(clave)
-            validas.append(obs)
-        return validas
+        # Ordenar por peaton y frame.
+        return df.sort_values(
+            ["id_peaton", "frame"]
+        ).reset_index(drop=True)
 
-    def _organizar_observaciones(self, observaciones: list[Observacion]) -> dict[int, list[Observacion]]:
-        """Agrupa las observaciones por peatón y las ordena por frame."""
-        por_peaton = {}
-        for obs in observaciones:
-            if obs.id_peaton not in por_peaton:
-                por_peaton[obs.id_peaton] = []
-            por_peaton[obs.id_peaton].append(obs)
+    def _reconstruir_trayectorias(
+        self,
+        df: pd.DataFrame
+    ) -> list[Trayectoria]:
 
-        for lista in por_peaton.values():
-            lista.sort(key=lambda obs: obs.frame)
-        return por_peaton
+        trayectorias = []
 
-    def _reconstruir_trayectorias(self, por_peaton: dict[int, list[Observacion]]) -> list[Trayectoria]:
-        """Crea una Trayectoria por peatón (se necesitan al menos 2 puntos)."""
-        return [
-            Trayectoria(id_peaton, lista)
-            for id_peaton, lista in sorted(por_peaton.items())
-            if len(lista) >= 2
-        ]
+        for id_peaton, grupo in df.groupby("id_peaton"):
+
+            # Se necesitan al menos dos observaciones.
+            if len(grupo) < 2:
+                continue
+
+            # Compatibilidad con los calculos del Laboratorio 1.
+            observaciones = [
+                Observacion(
+                    int(f.id_peaton),
+                    int(f.frame),
+                    f.x,
+                    f.y,
+                    None if pd.isna(f.z) else f.z
+                )
+                for f in grupo.itertuples(index=False)
+            ]
+
+            trayectorias.append(
+                Trayectoria(int(id_peaton), observaciones)
+            )
+
+        return trayectorias
