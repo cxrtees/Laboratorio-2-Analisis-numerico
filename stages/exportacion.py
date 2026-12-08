@@ -33,6 +33,18 @@ class ExportacionResultados(EtapaPipeline[ResultadoAnalisis, None]):
         experimentos = resultados.experimentos
         comparacion = resultados.comparacion
 
+        # Exportar los datos procesados mediante Pandas.
+        carpeta = ruta / "datos_procesados"
+
+        carpeta.mkdir(parents=True, exist_ok=True)
+
+        for exp in experimentos:
+
+            exp.observaciones.to_csv(
+                carpeta / f"{exp.nombre}.csv",
+                index=False
+            )
+
         individuales = [
             {"experimento": exp.nombre, "id_peaton": id_peaton, **indicadores}
             for exp in experimentos
