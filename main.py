@@ -14,6 +14,7 @@ from stages import (
     ExportacionResultados,
     PreparacionTrayectorias,
 )
+from stages.rendimiento import ComparacionRendimiento
 
 
 def crear_parser() -> argparse.ArgumentParser:
@@ -61,10 +62,11 @@ def main(argumentos: Sequence[str] | None = None) -> int:
     etapas = [
         CargaExperimentos(),        # 1. archivos -> list[Experimento]
         PreparacionTrayectorias(),  # 2. validar, agrupar y ordenar
-        AnalisisIndividual(),       # 3. métricas por peatón
-        AnalisisEspacial(),         # 4. zonas, densidad y flujo
-        ComparacionExperimentos(),  # 5. list[Experimento] -> ResultadoAnalisis
-        ExportacionResultados(),    # 6. guardar archivos
+        ComparacionRendimiento(),   # 3. comparación v1 vs versión vectorizada
+        AnalisisIndividual(),       # 4. métricas por peatón
+        AnalisisEspacial(),         # 5. zonas, densidad y flujo
+        ComparacionExperimentos(),  # 6. list[Experimento] -> ResultadoAnalisis
+        ExportacionResultados(),    # 7. guardar archivos
     ]
     pipeline = Pipeline(etapas)
 
