@@ -14,6 +14,7 @@ from stages import (
     ExportacionResultados,
     PreparacionTrayectorias,
 )
+from stages.estadistica import AnalisisEstadistico
 from stages.rendimiento import ComparacionRendimiento
 
 
@@ -64,9 +65,10 @@ def main(argumentos: Sequence[str] | None = None) -> int:
         PreparacionTrayectorias(),  # 2. validar, agrupar y ordenar
         ComparacionRendimiento(),   # 3. comparación v1 vs versión vectorizada
         AnalisisIndividual(),       # 4. métricas por peatón
-        AnalisisEspacial(),         # 5. zonas, densidad y flujo
-        ComparacionExperimentos(),  # 6. list[Experimento] -> ResultadoAnalisis
-        ExportacionResultados(),    # 7. guardar archivos
+        AnalisisEstadistico(),      # 5. estadística, atípicos y suavizado
+        AnalisisEspacial(),         # 6. zonas, densidad y flujo
+        ComparacionExperimentos(),  # 7. list[Experimento] -> ResultadoAnalisis
+        ExportacionResultados(),    # 8. guardar archivos
     ]
     pipeline = Pipeline(etapas)
 
