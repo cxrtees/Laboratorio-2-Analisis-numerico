@@ -18,6 +18,7 @@ from stages.estadistica import AnalisisEstadistico
 from stages.rendimiento import ComparacionRendimiento
 from stages.espaciamiento import AnalisisEspaciamiento
 from stages.modelado import ModeladoMatematico
+from stages.visualizacion import VisualizacionCientifica
 
 
 def crear_parser() -> argparse.ArgumentParser:
@@ -71,8 +72,9 @@ def main(argumentos: Sequence[str] | None = None) -> int:
         AnalisisEspacial(),         # 6. zonas, densidad y flujo
         AnalisisEspaciamiento(),    # 7. analisis de vecinos
         ModeladoMatematico(),       # 8. Weidmann, analisis de residuos 
-        ComparacionExperimentos(),  # 9. list[Experimento] -> ResultadoAnalisis
-        ExportacionResultados(),    # 10. guardar archivos
+        VisualizacionCientifica(),  # 9. graficos y visualización
+        ComparacionExperimentos(),  # 10. list[Experimento] -> ResultadoAnalisis
+        ExportacionResultados(),    # 11. guardar archivos
     ]
     pipeline = Pipeline(etapas)
 
