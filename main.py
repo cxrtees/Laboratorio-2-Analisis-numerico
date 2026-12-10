@@ -16,6 +16,7 @@ from stages import (
 )
 from stages.estadistica import AnalisisEstadistico
 from stages.rendimiento import ComparacionRendimiento
+from stages.espaciamiento import AnalisisEspaciamiento
 
 
 def crear_parser() -> argparse.ArgumentParser:
@@ -67,8 +68,9 @@ def main(argumentos: Sequence[str] | None = None) -> int:
         AnalisisIndividual(),       # 4. métricas por peatón
         AnalisisEstadistico(),      # 5. estadística, atípicos y suavizado
         AnalisisEspacial(),         # 6. zonas, densidad y flujo
-        ComparacionExperimentos(),  # 7. list[Experimento] -> ResultadoAnalisis
-        ExportacionResultados(),    # 8. guardar archivos
+        AnalisisEspaciamiento(),    # 7. analisis de vecinos
+        ComparacionExperimentos(),  # 8. list[Experimento] -> ResultadoAnalisis
+        ExportacionResultados(),    # 9. guardar archivos
     ]
     pipeline = Pipeline(etapas)
 
