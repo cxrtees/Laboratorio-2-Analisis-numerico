@@ -1,4 +1,6 @@
 """Etapa de análisis espacial, densidad y flujo."""
+import numpy as np
+import pandas as pd
 
 from models.experimento import Experimento
 from pipeline.contexto import ContextoPipeline
@@ -17,6 +19,8 @@ class AnalisisEspacial(EtapaPipeline[list[Experimento], list[Experimento]]):
         contexto: ContextoPipeline,
     ) -> list[Experimento]:
         """Analiza las zonas, densidad y flujo de cada experimento"""
+        
+        series_flujo_especifico = []
 
         for experimento in experimentos:
 
@@ -36,6 +40,22 @@ class AnalisisEspacial(EtapaPipeline[list[Experimento], list[Experimento]]):
             # Calcular flujo peatonal
             resultados_flujo = self._calcular_flujo(
                 experimento, fps
+            )
+
+            # Calcular el nuevo flujo especifico.
+            serie_flujo = self._calcular_flujo_especifico(
+                experimento
+            )
+
+            series_flujo_especifico.append(serie_flujo)
+
+            flujo_especifico_medio = (
+                serie_flujo["flujo_especifico"].mean()
+            )
+
+            print(
+                f"  Flujo especifico medio: "
+                f"{flujo_especifico_medio:.4f} peatones/(m*s)"
             )
 
             # Reunir los resultados del experimento
@@ -65,6 +85,22 @@ class AnalisisEspacial(EtapaPipeline[list[Experimento], list[Experimento]]):
                 f"{resultados_flujo['cruces_total']:.0f}"
             )
 
+                # Exportar las series temporales de flujo especifico.
+        if series_flujo_especifico:
+
+            contexto.ruta_salida.mkdir(
+                parents=True,
+                exist_ok=True
+            )
+
+            pd.concat(
+                series_flujo_especifico,
+                ignore_index=True
+            ).to_csv(
+                contexto.ruta_salida / "flujo_especifico.csv",
+                index=False
+            )
+        
         return experimentos
 
 
@@ -410,3 +446,95 @@ class AnalisisEspacial(EtapaPipeline[list[Experimento], list[Experimento]]):
             )
 
         return resultados
+
+    def _calcular_flujo_especifico(
+    self,
+    experimento: Experimento
+) -> pd.DataFrame:
+
+        fps = experimento.fps
+
+        # Mantener los mismos peatones considerados en el Lab 1.
+        ids = [
+            t.id_peaton
+            for t in experimento.trayectorias
+        ]
+
+        df = experimento.observaciones.loc[
+            experimento.observaciones["id_peaton"].isin(ids)
+        ].copy()
+
+        # Frames con observaciones disponibles.
+        frames = pd.Index(
+            sorted(df["frame"].unique()),
+            name="frame"
+        )
+
+        # Misma region de medicion del Laboratorio 1.
+        xmin, xmax = -5.0, 5.0
+        ymin, ymax = 0.0, 5.0
+
+        area = (xmax - xmin) * (ymax - ymin)
+
+        region = df.loc[
+            (df["x"] >= xmin) &
+            (df["x"] < xmax) &
+            (df["y"] >= ymin) &
+            (df["y"] < ymax)
+        ].copy()
+
+        # Cantidad de peatones por frame.
+        cantidad = (
+            region.groupby("frame")
+            .size()
+            .reindex(frames, fill_value=0)
+        )
+
+        # Seleccionar rapideces validas de frames consecutivos.
+        validas = region.loc[
+            np.isfinite(region["rapidez"]) &
+            np.isclose(region["delta_t"], 1 / fps)
+        ]
+
+        # Rapidez media de la region por frame.
+        rapidez_media = (
+            validas.groupby("frame")["rapidez"]
+            .mean()
+            .reindex(frames)
+        )
+
+        # Cantidad de rapideces utilizadas.
+        cantidad_rapideces = (
+            validas.groupby("frame")
+            .size()
+            .reindex(frames, fill_value=0)
+        )
+
+        # Construir la serie temporal.
+        serie = pd.DataFrame({
+            "peatones": cantidad,
+            "rapideces_validas": cantidad_rapideces,
+            "densidad": cantidad / area,
+            "rapidez_media": rapidez_media
+        })
+
+        # Relacion fundamental q = densidad * rapidez.
+        serie["flujo_especifico"] = (
+            serie["densidad"] * serie["rapidez_media"]
+        )
+
+        # Si no hay peatones en la region, el flujo es cero.
+        serie.loc[
+            serie["peatones"] == 0,
+            "flujo_especifico"
+        ] = 0.0
+
+        serie["tiempo_s"] = (
+            serie.index - serie.index.min()
+        ) / fps
+
+        serie.insert(
+            0, "experimento", experimento.nombre
+        )
+
+        return serie.reset_index()
