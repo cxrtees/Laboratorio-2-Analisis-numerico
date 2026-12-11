@@ -17,6 +17,7 @@ class AnalisisEstadistico(EtapaPipeline[list[Experimento], list[Experimento]]):
 
     def ejecutar(self, experimentos: list[Experimento], contexto: ContextoPipeline) -> list[Experimento]:
         estadisticas = []
+        estadisticas_peatones = []
         atipicos = []
         suavizado = []
         series = []
@@ -36,6 +37,10 @@ class AnalisisEstadistico(EtapaPipeline[list[Experimento], list[Experimento]]):
             )
             estadisticas.append(self._describir(exp.nombre, "media_por_peaton", por_peaton))
 
+            for id_peaton, grupo in df.groupby("id_peaton"):
+                fila_peaton = self._describir(exp.nombre, "instantanea", grupo["rapidez"])
+                estadisticas_peatones.append({"id_peaton": id_peaton, **fila_peaton})
+
             atipicos.append(self._resumen_atipicos(exp.nombre, df))
             suavizado.append(self._resumen_suavizado(exp.nombre, df))
             series.append(self._serie_ejemplo(exp.nombre, df))
@@ -47,13 +52,26 @@ class AnalisisEstadistico(EtapaPipeline[list[Experimento], list[Experimento]]):
         ruta = contexto.ruta_salida / "estadistica"
         ruta.mkdir(parents=True, exist_ok=True)
         pd.DataFrame(estadisticas).to_csv(ruta / "estadisticas_rapidez.csv", index=False)
+        pd.DataFrame(estadisticas_peatones).to_csv(ruta / "estadisticas_peatones.csv", index=False)
         pd.DataFrame(atipicos).to_csv(ruta / "atipicos.csv", index=False)
         pd.DataFrame(suavizado).to_csv(ruta / "suavizado.csv", index=False)
         pd.concat(series).to_csv(ruta / "series_ejemplo.csv", index=False)
         return experimentos
 
+
     def _describir(self, experimento: str, unidad: str, valores: pd.Series) -> dict:
-        v = valores.dropna().to_numpy()
+        v = valores.to_numpy(dtype=float)
+        v = v[np.isfinite(v)]
+        if len(v) == 0:
+            return {
+                "experimento": experimento,
+                "unidad_de_analisis": unidad,
+                "n": 0,
+                **dict.fromkeys([
+                    "media", "mediana", "minimo", "maximo", "varianza",
+                    "desviacion_estandar", "q1", "q3", "iqr", "p10", "p90"
+                ], np.nan),
+            }
         q1, q3 = np.percentile(v, [25, 75])
         return {
             "experimento": experimento,
@@ -63,8 +81,8 @@ class AnalisisEstadistico(EtapaPipeline[list[Experimento], list[Experimento]]):
             "mediana": np.median(v),
             "minimo": np.min(v),
             "maximo": np.max(v),
-            "varianza": np.var(v, ddof=1),
-            "desviacion_estandar": np.std(v, ddof=1),
+            "varianza": np.var(v, ddof=1) if len(v) > 1 else np.nan,
+            "desviacion_estandar": np.std(v, ddof=1) if len(v) > 1 else np.nan,
             "q1": q1,
             "q3": q3,
             "iqr": q3 - q1,
@@ -97,7 +115,7 @@ class AnalisisEstadistico(EtapaPipeline[list[Experimento], list[Experimento]]):
             "limite_inferior": limite_inferior,
             "limite_superior": limite_superior,
             "atipicos": len(atipicos),
-            "porcentaje_atipicos": 100 * len(atipicos) / n,
+            "porcentaje_atipicos": 100 * len(atipicos) / n if n > 0 else np.nan,
             "atipicos_bajos": int((atipicos["rapidez"] < limite_inferior).sum()),
             "atipicos_altos": int((atipicos["rapidez"] > limite_superior).sum()),
             "peatones_con_atipicos": atipicos["id_peaton"].nunique(),
@@ -105,7 +123,7 @@ class AnalisisEstadistico(EtapaPipeline[list[Experimento], list[Experimento]]):
             "atipicos_que_persisten_al_suavizar": int(df["atipico_suavizado"].sum()),
             "rapidez_maxima": df["rapidez"].max(),
         }
-
+    
     def _suavizar(self, df: pd.DataFrame) -> pd.DataFrame:
         grupos = df.groupby("id_peaton")["rapidez"]
         for k in VENTANAS:
