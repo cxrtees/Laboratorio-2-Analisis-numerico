@@ -136,13 +136,22 @@ class VisualizacionCientifica(
         self._guardar(fig, carpeta / "02_histograma.png")
 
     def _boxplot(self, distribuciones, nombres, ruta):
-        fig, ax = plt.subplots(figsize=(max(8, len(nombres)*1.5), 6))
-        ax.boxplot(distribuciones, showfliers=True,
-                   flierprops={"markersize": 1.5, "alpha": 0.3})
-        ax.set_xticks(range(1, len(nombres)+1), nombres, rotation=35, ha="right")
-        ax.set(title="Distribución de rapideces por experimento",
-               ylabel="Rapidez (m/s)", xlabel="Experimento")
-        ax.grid(axis="y", alpha=0.25)
+        fig, axes = plt.subplots(2, 1, figsize=(max(9, len(nombres)*1.3), 9),
+                                 sharex=True)
+        # Ambos paneles usan todos los datos; solo cambia la escala visible.
+        superior = max(float(np.percentile(v, 99)) for v in distribuciones)
+        superior = max(superior, 0.1) * 1.08
+        for ax in axes:
+            ax.boxplot(distribuciones, showfliers=True,
+                       flierprops={"markersize": 1.5, "alpha": 0.3})
+            ax.set_ylabel("Rapidez (m/s)")
+            ax.grid(axis="y", alpha=0.25)
+        axes[0].set_title("Distribución completa, incluidos valores extremos")
+        axes[1].set_title("Detalle hasta el mayor P99 (+8 % de margen)")
+        axes[1].set_ylim(0, superior)
+        axes[1].set_xticks(range(1, len(nombres)+1), nombres, rotation=35, ha="right")
+        axes[1].set_xlabel("Experimento")
+        fig.suptitle("Distribución de rapideces por experimento")
         self._guardar(fig, ruta / "03_boxplot_experimentos.png")
 
     def _serie_temporal(self, exp, carpeta):
