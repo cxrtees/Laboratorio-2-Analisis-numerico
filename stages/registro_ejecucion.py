@@ -5,6 +5,8 @@ import platform
 from datetime import datetime, timezone
 from importlib.metadata import version
 
+import pandas as pd
+
 
 def registrar_ejecucion(resultados, contexto):
     """Registra las opciones de ejecución y revisa los archivos esperados."""
@@ -102,6 +104,38 @@ def registrar_ejecucion(resultados, contexto):
             f"graficos/{nombre}/{grafico}" for grafico in graficos
         )
 
+    # Los resultados de ajuste no son exigibles cuando el modelado
+    # informó explícitamente que no existen suficientes datos.
+    no_aplicables = {}
+    insuficientes = set()
+    ruta_estados = ruta / "modelado/estado_modelos.csv"
+    if ruta_estados.is_file():
+        try:
+            estados = pd.read_csv(ruta_estados)
+        except pd.errors.EmptyDataError:
+            estados = pd.DataFrame()
+        if {"experimento", "modelo", "estado"}.issubset(estados.columns):
+            for exp in experimentos:
+                filas = estados.loc[estados["experimento"] == exp.nombre]
+                if (len(filas) == 1
+                    and filas.iloc[0]["modelo"] == "ambos"
+                    and filas.iloc[0]["estado"] == "datos insuficientes"):
+                    insuficientes.add(exp.nombre)
+
+    for nombre in sorted(insuficientes):
+        for archivo in (
+            f"modelado/predicciones_{nombre}.csv",
+            f"graficos/{nombre}/06_ajuste_modelos.png",
+            f"graficos/{nombre}/07_residuos.png",
+        ):
+            no_aplicables[archivo] = "Datos insuficientes para modelar"
+
+    if experimentos and all(exp.nombre in insuficientes for exp in experimentos):
+        for archivo in ("modelado/parametros_modelos.csv", "modelado/metricas_modelos.csv"):
+            no_aplicables[archivo] = "Ningún experimento tiene datos suficientes para modelar"
+
+    esperados = [archivo for archivo in esperados if archivo not in no_aplicables]
+
     # La comprobación es estructural; no valida los resultados científicos.
     presentes, faltantes, vacios = [], [], []
     for relativo in esperados:
@@ -127,10 +161,14 @@ def registrar_ejecucion(resultados, contexto):
         "presentes": presentes,
         "faltantes": faltantes,
         "vacios": vacios,
+        "archivos_no_aplicables": len(no_aplicables),
+        "no_aplicables": no_aplicables,
     }
     _guardar_json(ruta / "verificacion_resultados.json", verificacion)
 
     print(f"  Verificacion: {len(presentes)}/{len(esperados)} archivos esperados disponibles")
+    if no_aplicables:
+        print(f"  No aplicables: {len(no_aplicables)} archivos (datos insuficientes para modelar)")
     for archivo in faltantes:
         print(f"  Archivo faltante: {archivo}")
     for archivo in vacios:
