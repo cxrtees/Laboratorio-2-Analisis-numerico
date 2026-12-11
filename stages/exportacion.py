@@ -7,6 +7,7 @@ from pathlib import Path
 from models.resultado_analisis import ResultadoAnalisis
 from pipeline.contexto import ContextoPipeline
 from pipeline.etapa import EtapaPipeline
+from stages.registro_ejecucion import registrar_ejecucion
 
 ZONAS = ["izquierda", "centro", "derecha"]
 METRICAS_ZONA = ["peatones", "velocidad_media", "tiempo_medio_cruce", "cruces_completos"]
@@ -27,6 +28,9 @@ class ExportacionResultados(EtapaPipeline[ResultadoAnalisis, None]):
         ruta = contexto.ruta_salida
         ruta.mkdir(parents=True, exist_ok=True)
         self._exportar(resultados, ruta)
+
+        registrar_ejecucion(resultados, contexto)
+
         print(f"  Resultados guardados en '{ruta}'")
 
     def _exportar(self, resultados: ResultadoAnalisis, ruta: Path) -> None:
